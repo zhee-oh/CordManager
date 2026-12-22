@@ -1,4 +1,4 @@
-2|C2A0FF|18142B|65E6FF|Aurora
+3|C2A0FF|18142B|65E6FF|Aurora
 CordMiku|Hatsune Miku|Wraith|Рейф
 TwoBLifeline|2B|Lifeline|Лайфлайн
 CordBlade|2B Sword|Bolo Sword|Меч Боло
