@@ -1,0 +1,6 @@
+1|55E0C1|111722|AF9BFF|Midnight
+CordMiku|Hatsune Miku|Wraith|Рейф
+TwoBLifeline|2B|Lifeline|Лайфлайн
+CordBlade|2B Sword|Bolo Sword|Меч Боло
+MikuMic|Miku Mic|Pixel sword · Kralstuff required|Нужен Kralstuff
+CordRem|Rem Oni|Dummie · All colors|Манекен · Все цвета
