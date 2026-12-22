@@ -9,7 +9,95 @@ using System.Drawing;
 using System.Windows.Forms;
 using System.Collections.Generic;
 
+[assembly:System.Reflection.AssemblyVersion("5.0.0.0")]
 partial class Manager : Form {
+ const string PublicKey="<RSAKeyValue><Modulus>9Xe+29gAuKMvBj5vwihmzoWZW8khqefbrOokJ85d9rTGBXbv8DQUoMeCpiyw7gR4J9A9sYF5HXSfwPvhuwAKXaRokSOj63vXKEGdQ1f8PbscFf35znKUhB5VpaNjXmfI54g83X5MXxAhGjQbssQsdodD1eZ3OV9guQ+vdUvUNMwR/Zdadz5K/JA91jWJKZHg9o0ygPqZOQffH4f/PAAbaGvYR8BhJiky9c6tZ9PB4oO0mqEQ8mXYvDe42n5d2Xc+5vEQfQHRrcYSErd5SVJzEjz/1E6SKpPYf2xG22lVVQNItAn8mOk4CffpRQQAlXyrKcPxa6SXYRyofoDSCp8nhzfbgJJffrTgacjOMymg0qQLPL41kibDayUtWA0HJXJH6FM6r0JD8nCp5vG12B5w0LpB0UabYGY7uEfeMohSwraprckHZJVsSgaPtnbNt5GSB6kEotDatobE9r9O4ETqAvRN/LmbdWXIQQymCbSMdP0Zvv/ngHEiiBN3AEb+Rh49</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";
+ static readonly int build=System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.Major;
+ static string Local(string file){return Path.Combine(home,file);}
+ static byte[] ReadApp(byte[] data){
+  if(data.Length<400||data.Length>16777216)throw new InvalidDataException("Invalid application size");
+  using(var rsa=new RSACryptoServiceProvider(new CspParameters(24))){
+   rsa.PersistKeyInCsp=false;
+   rsa.FromXmlString(PublicKey);
+   using(var sha=SHA256.Create()){
+    if(!rsa.VerifyHash(sha.ComputeHash(data,384,data.Length-384),CryptoConfig.MapNameToOID("SHA256"),data.Take(384).ToArray()))
+     throw new InvalidDataException("Application signature rejected");
+   }
+  }
+  if(Encoding.ASCII.GetString(data,384,8)!="CORDAPP1"||data[396]!=77||data[397]!=90)
+   throw new InvalidDataException("Invalid application package");
+  int version=BitConverter.ToInt32(data,392);
+  if(version<=build)return null;
+  return data.Skip(396).ToArray();
+ }
+ static Process Launch(string exe,string args){
+  return Process.Start(new ProcessStartInfo(exe,args){UseShellExecute=false,WorkingDirectory=home});
+ }
+ static void SaveNew(string path,byte[] data){
+  using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){f.Write(data,0,data.Length);f.Flush(true);}
+ }
+ static string Prefix(string id){return Local("CordUpgrade-"+id);}
+ static void StartUpgrade(byte[] signed){
+  if(ReadApp(signed)==null)return;
+  string exe=Application.ExecutablePath;
+  if(!String.Equals(exe,Local("CordManager.exe"),StringComparison.OrdinalIgnoreCase))throw new IOException("Keep the filename CordManager.exe");
+  string id=Guid.NewGuid().ToString("N"),p=Prefix(id);
+  SaveNew(p+".cord",signed);
+  File.Copy(exe,p+".exe");
+  using(var started=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,"Local\\CordStart"+id)){
+   using(var helper=Launch(p+".exe","--replace "+id+" "+Process.GetCurrentProcess().Id)){
+    if(!started.WaitOne(10000))throw new IOException("Could not start the updater. Close other copies and try again.");
+   }
+  }
+ }
+ static void ReplaceApp(string id,int pid){
+  string p=Prefix(id),exe=Local("CordManager.exe"),backup=Local("CordManager.previous.exe");
+  if(!String.Equals(Application.ExecutablePath,p+".exe",StringComparison.OrdinalIgnoreCase))return;
+  try{
+   var signed=File.ReadAllBytes(p+".cord");
+   var bytes=ReadApp(signed);
+   if(bytes==null)return;
+   SaveNew(p+".new",bytes);
+   if(System.Reflection.AssemblyName.GetAssemblyName(p+".new").Version.Major!=BitConverter.ToInt32(signed,392))throw new InvalidDataException("Build mismatch");
+   using(var parent=Process.GetProcessById(pid)){
+    if(!String.Equals(parent.MainModule.FileName,exe,StringComparison.OrdinalIgnoreCase))return;
+    using(var signal=System.Threading.EventWaitHandle.OpenExisting("Local\\CordStart"+id))signal.Set();
+    if(!parent.WaitForExit(20000))return;
+   }
+   if(!File.ReadAllBytes(exe).SequenceEqual(File.ReadAllBytes(Application.ExecutablePath)))return;
+   if(!File.ReadAllBytes(p+".new").SequenceEqual(bytes))throw new InvalidDataException("Staged update changed");
+   using(var ready=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,"Local\\CordReady"+id)){
+    File.Replace(p+".new",exe,backup);
+    try{
+     if(!File.ReadAllBytes(exe).SequenceEqual(bytes))throw new InvalidDataException("Installed update changed");
+     using(var child=Launch(exe,"--updated "+id)){
+      var timer=Stopwatch.StartNew();
+      while(!ready.WaitOne(150)){
+       if(child.HasExited)throw new IOException("Startup failed");
+       if(timer.ElapsedMilliseconds>45000){
+        child.Kill();child.WaitForExit(5000);throw new IOException("Startup timed out");
+       }
+      }
+     }
+    }catch{
+     File.Replace(backup,exe,null);
+     Launch(exe,"--restored "+id);
+    }
+   }
+  }finally{
+   foreach(string suffix in new[]{".cord",".new"})try{File.Delete(p+suffix);}catch(IOException){}
+  }
+ }
+ static bool Token(string s){return Regex.IsMatch(s,@"\A[0-9a-f]{32}\z");}
+ static void Cleanup(string id){
+  System.Threading.Tasks.Task.Run(delegate{
+   for(int i=0;i<40;i++){
+    try{File.Delete(Prefix(id)+".exe");return;}catch(IOException){}catch(UnauthorizedAccessException){}
+    System.Threading.Thread.Sleep(250);
+   }
+  });
+ }
+
  static string[] ids;
  static string[] old={"MikuNoHUD","MikuArms","MikuWraith","CordMic"};
  static string pattern="(?im)^[ \t]*\"{0}\"[ \t]+\"([01])\"";
@@ -178,7 +266,7 @@ partial class Manager : Form {
    byte[] sig=new byte[384];Array.Copy(data,sig,384);
    using(var rsa=new RSACryptoServiceProvider(new CspParameters(24))){
     rsa.PersistKeyInCsp=false;
-    rsa.FromXmlString("<RSAKeyValue><Modulus>9Xe+29gAuKMvBj5vwihmzoWZW8khqefbrOokJ85d9rTGBXbv8DQUoMeCpiyw7gR4J9A9sYF5HXSfwPvhuwAKXaRokSOj63vXKEGdQ1f8PbscFf35znKUhB5VpaNjXmfI54g83X5MXxAhGjQbssQsdodD1eZ3OV9guQ+vdUvUNMwR/Zdadz5K/JA91jWJKZHg9o0ygPqZOQffH4f/PAAbaGvYR8BhJiky9c6tZ9PB4oO0mqEQ8mXYvDe42n5d2Xc+5vEQfQHRrcYSErd5SVJzEjz/1E6SKpPYf2xG22lVVQNItAn8mOk4CffpRQQAlXyrKcPxa6SXYRyofoDSCp8nhzfbgJJffrTgacjOMymg0qQLPL41kibDayUtWA0HJXJH6FM6r0JD8nCp5vG12B5w0LpB0UabYGY7uEfeMohSwraprckHZJVsSgaPtnbNt5GSB6kEotDatobE9r9O4ETqAvRN/LmbdWXIQQymCbSMdP0Zvv/ngHEiiBN3AEb+Rh49</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>");
+    rsa.FromXmlString(PublicKey);
     using(var sha=SHA256.Create())Require(rsa.VerifyHash(sha.ComputeHash(data,384,data.Length-384),CryptoConfig.MapNameToOID("SHA256"),sig));
    }
    ReadStyle(data);
@@ -236,9 +324,9 @@ partial class Manager : Form {
  }
 
  const string feed="https://raw.githubusercontent.com/zhee-oh/CordManager/main/release.cord";
- static byte[] Fetch(){
+ static byte[] Fetch(bool app=false){
   ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
-  var r=(HttpWebRequest)WebRequest.Create(feed);
+  var r=(HttpWebRequest)WebRequest.Create(app?feed.Replace("release.cord","app.cord"):feed);
   r.Timeout=30000;r.ReadWriteTimeout=30000;r.AllowAutoRedirect=false;
   using(var response=(HttpWebResponse)r.GetResponse())
   using(var stream=response.GetResponseStream())
@@ -246,7 +334,7 @@ partial class Manager : Form {
    if(response.StatusCode!=HttpStatusCode.OK)throw new IOException("GitHub unavailable");
    var buf=new byte[65536];int n;
    while((n=stream.Read(buf,0,buf.Length))>0){
-    if(ms.Length+n>134217728)throw new IOException("Package too large");
+    if(ms.Length+n>(app?16777216:134217728))throw new IOException("Package too large");
     ms.Write(buf,0,n);
    }
    return ms.ToArray();
@@ -286,11 +374,13 @@ partial class Manager : Form {
   }
   LabelAt(this,Caption("Logo"),26,11,117,51,25,mint,true);
   LabelAt(this,Caption("Brand"),145,11,165,51,25,Color.White,true);
-  LabelAt(this,Caption("Subtitle")+"     /     "+current.theme[4]+"     /     v"+current.version,31,60,460,24,10,muted);
+  LabelAt(this,Caption("Subtitle")+"     /     "+current.theme[4]+"   /   v"+current.version+"   /   App "+build,31,60,460,24,10,muted);
   ButtonAt(Caption("Update"),555,25,230,async delegate{
    if(busy)return;
    busy=true;Enabled=false;status.Text=Caption("Checking");
    try{
+    byte[] app=await System.Threading.Tasks.Task.Run(()=>Fetch(true));
+    bool restart=ReadApp(app)!=null;
     byte[] data=await System.Threading.Tasks.Task.Run(()=>Fetch());
     if(Upgrade(data,root)){
      var pending=checks.ToDictionary(c=>(string)c.Tag,c=>c.Checked);
@@ -298,6 +388,11 @@ partial class Manager : Form {
      foreach(var c in checks)c.Checked=pending.ContainsKey((string)c.Tag)&&pending[(string)c.Tag];
      status.Text=Caption("Updated")+current.version;
     }else status.Text=Caption("Latest");
+    if(restart){
+     status.Text="Installing the new app. Restarting…";
+     await System.Threading.Tasks.Task.Run(()=>StartUpgrade(app));
+     busy=false;Close();
+    }
    }catch(Exception e){status.Text=Caption("Failed");MessageBox.Show(e.Message,Text);}
    finally{Enabled=true;busy=false;}
   });
@@ -349,10 +444,26 @@ partial class Manager : Form {
   root=new[]{home,@"C:\Program Files\R5Reloaded\R5R Library\LIVE",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),@"R5Reloaded\R5R Library\LIVE")}.FirstOrDefault(Valid)??"";
   Draw();
  }
- [STAThread] static void Main(){
+ [STAThread] static void Main(string[] args){
   System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
   Application.EnableVisualStyles();
-  try{Application.Run(new Manager());}catch(Exception e){MessageBox.Show(e.GetBaseException().Message,"Cord Studio");}
+  bool resume=args.Length==2&&Token(args[1])&&args[0]=="--updated";
+  try{
+   int pid;
+   if(args.Length==3&&args[0]=="--replace"&&Token(args[1])&&int.TryParse(args[2],out pid)){ReplaceApp(args[1],pid);return;}
+   var form=new Manager();
+   if(resume){
+    form.Shown+=delegate{
+     using(var signal=System.Threading.EventWaitHandle.OpenExisting("Local\\CordReady"+args[1]))signal.Set();
+     form.status.Text="App updated to build "+build;
+     Cleanup(args[1]);
+    };
+   }else if(args.Length==2&&args[0]=="--restored"&&Token(args[1])){
+    form.status.Text="The new app could not start. Previous build restored.";
+    Cleanup(args[1]);
+   }
+   Application.Run(form);
+  }catch(Exception e){if(!resume)MessageBox.Show(e.GetBaseException().Message,"Cord Studio");}
  }
 }
 
