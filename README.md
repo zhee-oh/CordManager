@@ -1,5 +1,7 @@
 # CordManager
-skins for r5
+[Download Cord Studio for Windows (English)](https://raw.githubusercontent.com/zhee-oh/CordManager/main/CordStudio-English.zip)
+
+Install this build once for the English interface. Use Update for future skin packs.
 
 ## Cord Studio for R5 Reloaded
 
@@ -21,3 +23,4 @@ The package signature covers the catalog and mods.zip. It does not sign the Wind
 
 On the original signing account, extract mods.zip from the ZIP payload after the 384-byte signature using the instructions in the local maintainer guide. Use the matching catalog.txt. Increment the first integer and preserve existing model IDs. The other header fields are accent, background, secondary accent and theme title. Each following line contains ID, display name, English and Russian descriptions separated by pipes. Use UTF-8. Each mod needs mod.vdf and paks/Win64 with preload.rson, rpak, starmap and starpak files.
 Run publish.ps1 with PowerShell 7 from the original Windows account. The private key is held in the local Windows key store. Review and test before publishing release.cord and catalog.txt together on main. Never commit signing secrets.
+

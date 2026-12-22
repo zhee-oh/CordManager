@@ -40,7 +40,7 @@ class Test {
  var previous=File.ReadAllBytes(pack);
  var corrupt=(byte[])upgrade.Clone();corrupt[500]^=1;
  try{Manager.Upgrade(corrupt,root);throw new Exception("unsigned");}catch(InvalidDataException){}
- if(!Manager.Upgrade(upgrade,root))throw new Exception("update"); Manager.current.version=2; if(Manager.Upgrade(previous,root))throw new Exception("version");
+ if(!Manager.Upgrade(upgrade,root))throw new Exception("update"); if(Manager.Upgrade(previous,root))throw new Exception("version");
  if(!File.ReadAllText(v).Contains("\"CordMiku\"\t\t\"1\""))throw new Exception("selection");
  Console.WriteLine("Signed update, selection, tamper rejection and downgrade checks OK");
  prev=File.ReadAllText(v);

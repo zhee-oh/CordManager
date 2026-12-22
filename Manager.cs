@@ -18,7 +18,7 @@ partial class Manager : Form {
  static bool On(string text,string id){return Regex.Match(text,String.Format(pattern,id)).Groups[1].Value=="1";}
  static string Update(string text,bool[] flags){
   Match m=Regex.Match(text,"(?im)^[ \t]*\"ModList\"\\s*\\{([^{}]*)\\}");
-  if(!m.Success)throw new IOException("ModList missing in mods.vdf \\ Не найден блок ModList в mods.vdf");
+  if(!m.Success)throw new IOException("ModList missing in mods.vdf");
   string body=m.Groups[1].Value;
   string nl=text.Contains("\r\n")?"\r\n":"\n";
 
@@ -33,7 +33,7 @@ partial class Manager : Form {
   return text.Substring(0,m.Groups[1].Index)+body+text.Substring(m.Groups[1].Index+m.Groups[1].Length);
  }
  static void SafeDir(string path){
-  if(Directory.Exists(path)&&(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new IOException("Folder is a link \\ Папка является ссылкой: "+path);
+  if(Directory.Exists(path)&&(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new IOException("Folder is a link: "+path);
  }
  static void RestoreWeapon(string root,string backup,Stack<Action> undo){
   var encoding=Encoding.GetEncoding(28591);
@@ -48,7 +48,7 @@ partial class Manager : Form {
    string before=File.ReadAllText(path,encoding);
    string after=Regex.Replace(before,"(?m)^([ \\t]*\"playermodel\"[ \\t]+)"+Regex.Escape(mic)+"(?=[ \\t]*\\r?$)",m=>m.Groups[1].Value+empty);
    if(after==before)continue;
-   if(!System.Linq.Enumerable.SequenceEqual(encoding.GetBytes(before),File.ReadAllBytes(path)))throw new IOException("Check file encoding \\ Проверьте кодировку "+path);
+   if(!System.Linq.Enumerable.SequenceEqual(encoding.GetBytes(before),File.ReadAllBytes(path)))throw new IOException("Check file encoding: "+path);
    string tmp=Path.Combine(backup,file+".new"),original=Path.Combine(backup,file);
    File.WriteAllBytes(tmp,encoding.GetBytes(after));
    File.Replace(tmp,path,original);
@@ -56,8 +56,8 @@ partial class Manager : Form {
   }
  }
  public static string Apply(string root,bool[] flags){
-  if(!Valid(root))throw new IOException("Choose the folder containing r5apex.exe and mods.vdf \\ Выберите папку с r5apex.exe и mods\\mods.vdf");
-  if(Process.GetProcessesByName("r5apex").Length>0)throw new IOException("Close R5 Reloaded first. \\ Сначала закройте R5 Reloaded.");
+  if(!Valid(root))throw new IOException("Choose the folder containing r5apex.exe and mods\\mods.vdf");
+  if(Process.GetProcessesByName("r5apex").Length>0)throw new IOException("Close R5 Reloaded first.");
   string mods=Path.Combine(root,"mods"),v=Vdf(root);
   SafeDir(mods);
   byte[] bytes=File.ReadAllBytes(v);
@@ -80,13 +80,13 @@ partial class Manager : Form {
     if(!flags[i])continue;
     string src=Path.Combine(stage,ids[i]),dst=Path.Combine(mods,ids[i]),prev=Path.Combine(backup,ids[i]);
     SafeDir(dst);
-    if(Directory.GetFiles(src,"*",SearchOption.AllDirectories).Length<5)throw new IOException("Invalid package \\ Ошибка комплекта "+ids[i]);
+    if(Directory.GetFiles(src,"*",SearchOption.AllDirectories).Length<5)throw new IOException("Invalid package: "+ids[i]);
     if(Directory.Exists(dst)){
      Directory.Move(dst,prev);undo.Push(()=>Directory.Move(prev,dst));
     }
     Directory.Move(src,dst);undo.Push(()=>Directory.Move(dst,src));
    }
-   if(!System.Linq.Enumerable.SequenceEqual(bytes,File.ReadAllBytes(v)))throw new IOException("mods.vdf changed. Reopen the app. \\ mods.vdf изменился. Откройте приложение заново.");
+   if(!System.Linq.Enumerable.SequenceEqual(bytes,File.ReadAllBytes(v)))throw new IOException("mods.vdf changed. Reopen the app.");
    RestoreWeapon(root,backup,undo);
    File.Replace(config,v,null);
   }catch{
@@ -104,7 +104,7 @@ partial class Manager : Form {
  static Manager(){Use(new Pack(File.ReadAllBytes(active)));}
  static byte[] VerifiedPackage(){
   var p=new Pack(File.ReadAllBytes(active));
-  if(!System.Linq.Enumerable.SequenceEqual(p.raw,current.raw))throw new IOException("Reopen Cord Manager / Перезапустите менеджер");
+  if(!System.Linq.Enumerable.SequenceEqual(p.raw,current.raw))throw new IOException("Reopen Cord Manager");
   return p.mods;
  }
  internal class Pack {
@@ -112,7 +112,7 @@ partial class Manager : Form {
   internal string[][] rows;
   internal string[] keys,theme;
   internal int version;
-  static void Require(bool ok){if(!ok)throw new InvalidDataException("Invalid update / Ошибка проверки обновления");}
+  static void Require(bool ok){if(!ok)throw new InvalidDataException("Invalid update");}
   internal Pack(byte[] data){
    Require(data.Length>384 && data.Length<=134217728);
    raw=data;
@@ -159,7 +159,7 @@ partial class Manager : Form {
  internal static bool Upgrade(byte[] data,string root){
   var next=new Pack(data);
   if(next.version<=current.version)return false;
-  foreach(string id in ids)if(Array.IndexOf(next.keys,id)<0)throw new IOException("Missing model / Нет модели "+id);
+  foreach(string id in ids)if(Array.IndexOf(next.keys,id)<0)throw new IOException("Missing model: "+id);
   var previous=current;
   string tmp=active+Guid.NewGuid().ToString("N"),bak=active+".previous";
   File.WriteAllBytes(tmp,data);
@@ -205,7 +205,7 @@ partial class Manager : Form {
   var b=new Button{Text=text,Bounds=new Rectangle(x,y,w,42),BackColor=primary?mint:card,ForeColor=primary?Color.Black:Color.White,Font=new Font("Segoe UI",10,FontStyle.Bold),FlatStyle=FlatStyle.Flat};
   b.FlatAppearance.BorderSize=0;b.Click+=click;Controls.Add(b);
  }
- void Counter(){count.Text=checks.Count(c=>c.Checked)+" / "+ids.Length+"   SELECTED   \\   ВЫБРАНО";}
+ void Counter(){count.Text=checks.Count(c=>c.Checked)+" / "+ids.Length+"   SELECTED";}
  void Draw(){
   SuspendLayout();
   while(Controls.Count>0)Controls[0].Dispose();
@@ -213,25 +213,25 @@ partial class Manager : Form {
   LabelAt(this,"CORD",26,11,117,51,25,mint,true);
   LabelAt(this,"STUDIO",145,11,165,51,25,Color.White,true);
   LabelAt(this,"R5 RELOADED     /     "+current.theme[4]+"     /     v"+current.version,31,60,460,24,10,muted);
-  ButtonAt("Update  \\  Обновить",555,25,230,async delegate{
+  ButtonAt("Update",555,25,230,async delegate{
    if(busy)return;
-   busy=true;Enabled=false;status.Text="Checking GitHub…  \\  Проверка обновлений…";
+   busy=true;Enabled=false;status.Text="Checking GitHub…";
    try{
     byte[] data=await System.Threading.Tasks.Task.Run(()=>Fetch());
     if(Upgrade(data,root)){
-     Draw();status.Text="Updated  \\  Обновлено   ·   v"+current.version;
-    }else status.Text="Up to date  \\  Обновлений нет";
-   }catch(Exception e){status.Text="Update failed  \\  Ошибка обновления";MessageBox.Show(e.Message,Text);}
+     Draw();status.Text="Updated to v"+current.version;
+    }else status.Text="Up to date";
+   }catch(Exception e){status.Text="Update failed";MessageBox.Show(e.Message,Text);}
    finally{Enabled=true;busy=false;}
   });
-  LabelAt(this,"GAME FOLDER    \\    ПАПКА ИГРЫ",31,96,460,22,9,purple,true);
-  LabelAt(this,Valid(root)?root:"Choose r5apex.exe  \\  Выберите r5apex.exe",31,118,551,30,10,Color.White);
-  ButtonAt("Browse  \\  Обзор",595,103,190,delegate{
+  LabelAt(this,"GAME FOLDER",31,96,460,22,9,purple,true);
+  LabelAt(this,Valid(root)?root:"Choose r5apex.exe",31,118,551,30,10,Color.White);
+  ButtonAt("Browse",595,103,190,delegate{
    using(var d=new OpenFileDialog{Filter="R5 Reloaded|r5apex.exe"}){
     if(d.ShowDialog()==DialogResult.OK){root=Path.GetDirectoryName(d.FileName);Draw();}
    }
   });
-  LabelAt(this,"Collection  \\  Коллекция",28,164,420,37,15,Color.White,true);
+  LabelAt(this,"Collection",28,164,420,37,15,Color.White,true);
   count=LabelAt(this,"",542,169,244,30,10,mint,true);
   var list=new Panel{Bounds=new Rectangle(30,212,760,325),AutoScroll=true};Controls.Add(list);
   string text="";bool valid=Valid(root);
@@ -247,17 +247,17 @@ partial class Manager : Form {
    var c=new CheckBox{Bounds=new Rectangle(56,0,247,58),Text="   "+row[1],ForeColor=Color.White,Font=new Font("Segoe UI",12,FontStyle.Bold),UseMnemonic=false};
    p.Controls.Add(c);checks[i]=c;
    c.Checked=fresh||On(text,id)||(id=="MikuMic"&&On(text,"CordMic"))||(On(text,"MikuNoHUD")&&new[]{"CordMiku","CordBlade","MikuMic"}.Contains(id));
-   var desc=LabelAt(p,row[2]+"  \\  "+row[3],304,0,338,58,10,muted);
+   var desc=LabelAt(p,row[2],304,0,338,58,10,muted);
    var badge=LabelAt(p,"",647,0,84,58,10,mint,true);
    Action paint=()=>{badge.Text=c.Checked?"ON":"OFF";badge.ForeColor=mark.BackColor=c.Checked?mint:muted;};
    paint();c.CheckedChanged+=delegate{paint();Counter();};
    p.Click+=delegate{c.Checked=!c.Checked;};desc.Click+=delegate{c.Checked=!c.Checked;};badge.Click+=delegate{c.Checked=!c.Checked;};
   }
   Counter();
-  status=LabelAt(this,valid?"Close R5 before applying changes  \\  Закройте R5 перед установкой":"Select your LIVE folder  \\  Выберите папку LIVE",30,541,755,31,10,muted);
-  ButtonAt("Clear all  \\  Снять все",30,588,237,delegate{foreach(var c in checks)c.Checked=false;});
-  ButtonAt("Install / Apply  \\  Применить",288,588,497,delegate{
-   try{string backup=Apply(root,checks.Select(c=>c.Checked).ToArray());MessageBox.Show("Done  \\  Готово\nBackup  \\  Копия\n"+backup,Text);Draw();}
+  status=LabelAt(this,valid?"Close R5 before applying changes":"Select your LIVE folder",30,541,755,31,10,muted);
+  ButtonAt("Clear all",30,588,237,delegate{foreach(var c in checks)c.Checked=false;});
+  ButtonAt("Install / Apply",288,588,497,delegate{
+   try{string backup=Apply(root,checks.Select(c=>c.Checked).ToArray());MessageBox.Show("Done\nBackup\n"+backup,Text);Draw();}
    catch(Exception e){MessageBox.Show(e.Message,Text);}
   },true);
   ResumeLayout();
@@ -270,7 +270,9 @@ partial class Manager : Form {
   Draw();
  }
  [STAThread] static void Main(){
+  System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
   Application.EnableVisualStyles();
   try{Application.Run(new Manager());}catch(Exception e){MessageBox.Show(e.GetBaseException().Message,"Cord Studio");}
  }
 }
+
