@@ -38,10 +38,26 @@ class Test {
  var flags2=new[]{true,false,false,false,false};
  Manager.Apply(root,flags2);
  var previous=File.ReadAllBytes(pack);
+ string legacy=Path.Combine(Environment.CurrentDirectory,@"Packages\v3.cord");
+ if(File.Exists(legacy)){
+  previous=File.ReadAllBytes(legacy);
+  File.WriteAllBytes(pack,previous);
+  Manager.current=new Manager.Pack(previous);
+  if(Manager.current.ui["Layout"]!="list")throw new Exception("legacy layout");
+  // Simulate a previous catalog without Rem. Even a stale enabled flag must stay off.
+  Manager.current.keys=Array.FindAll(Manager.current.keys,x=>x!="CordRem");
+  File.AppendAllText(Path.Combine(mods,"CordMiku","mod.vdf"),"STALE");
+ }
  var corrupt=(byte[])upgrade.Clone();corrupt[500]^=1;
  try{Manager.Upgrade(corrupt,root);throw new Exception("unsigned");}catch(InvalidDataException){}
  if(!Manager.Upgrade(upgrade,root))throw new Exception("update"); if(Manager.Upgrade(previous,root))throw new Exception("version");
  if(!File.ReadAllText(v).Contains("\"CordMiku\"\t\t\"1\""))throw new Exception("selection");
+ if(File.Exists(legacy)){
+  if(Manager.current.ui["Layout"]!="grid"||Manager.current.ui["Collection"]!="Skin library"||
+     Array.IndexOf(Manager.current.keys,"CordRem")<0||File.ReadAllText(Path.Combine(mods,"CordMiku","mod.vdf")).Contains("STALE")||
+     !File.ReadAllText(v).Contains("\"CordRem\"\t\t\"0\""))throw new Exception("collection upgrade");
+  Console.WriteLine("Legacy UI, added model and active skin refresh OK");
+ }
  Console.WriteLine("Signed update, selection, tamper rejection and downgrade checks OK");
  prev=File.ReadAllText(v);
  File.AppendAllText(pack,"bad");
@@ -53,6 +69,7 @@ class Test {
  Console.WriteLine("Integrity, missing files and offline disable OK");
  }
 }
+
 
 
 

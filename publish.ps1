@@ -16,6 +16,12 @@ foreach($name in 'catalog.txt','mods.zip'){
 }
 $z.Dispose()
 $raw=$buf.ToArray()
+$style=[IO.File]::ReadAllText((Join-Path $Folder 'interface.txt')).Replace("`r","").Trim()
+$comment=[Text.Encoding]::UTF8.GetBytes("CORD-UI-1`n"+$style)
+if($comment.Length -gt 65535 -or [BitConverter]::ToUInt32($raw,$raw.Length-22) -ne 0x06054b50){throw "Invalid style or archive"}
+[BitConverter]::GetBytes([uint16]$comment.Length).CopyTo($raw,$raw.Length-2)
+$offset=$raw.Length; [Array]::Resize([ref]$raw,($offset+$comment.Length)); $comment.CopyTo($raw,$offset)
 $sig=$key.SignData($raw,'SHA256')
 [IO.File]::WriteAllBytes((Join-Path $Folder 'release.cord'),[byte[]]($sig+$raw))
 $key.Dispose()
+

@@ -112,6 +112,65 @@ partial class Manager : Form {
   internal string[][] rows;
   internal string[] keys,theme;
   internal int version;
+  internal Dictionary<string,string> ui=new Dictionary<string,string>{
+   {"Title","Cord Studio   /   R5 Reloaded"},
+   {"Logo","CORD"},
+   {"Brand","STUDIO"},
+   {"Subtitle","R5 RELOADED"},
+   {"Update","Update"},
+   {"Checking","Checking GitHub…"},
+   {"Updated","Updated to v"},
+   {"Latest","Up to date"},
+   {"Failed","Update failed"},
+   {"Folder","GAME FOLDER"},
+   {"Choose","Choose r5apex.exe"},
+   {"Browse","Browse"},
+   {"Collection","Collection"},
+   {"Selected","SELECTED"},
+   {"On","ON"},
+   {"Off","OFF"},
+   {"Hint","Close R5 before applying changes"},
+   {"Missing","Select your LIVE folder"},
+   {"Clear","Clear all"},
+   {"Apply","Install / Apply"},
+   {"Done","Done"},
+   {"Backup","Backup"},
+   {"Card","222A3A"},
+   {"Muted","BAC5D8"},
+   {"RowHeight","58"},
+   {"Gap","7"},
+   {"Layout","list"},
+   {"Font","Segoe UI"},
+   {"Background","solid"}
+  };
+  // Signed ZIP comment keeps the two-entry archive readable by earlier clients.
+  void ReadStyle(byte[] data){
+   int end=data.Length-22;
+   while(end>=384 && end>=data.Length-65557){
+    if(BitConverter.ToUInt32(data,end)==0x06054b50 && end+22+BitConverter.ToUInt16(data,end+20)==data.Length)break;
+    end--;
+   }
+   Require(end>=384 && end>=data.Length-65557);
+   if(end+22==data.Length)return;
+   string style=new UTF8Encoding(false,true).GetString(data,end+22,data.Length-end-22);
+   Require(style.StartsWith("CORD-UI-1\n",StringComparison.Ordinal));
+   var seen=new HashSet<string>();
+   foreach(string line in style.Substring(10).Split('\n')){
+    if(line.Length==0)continue;
+    int pos=line.IndexOf('=');
+    Require(pos>0);
+    string key=line.Substring(0,pos),value=line.Substring(pos+1).Trim();
+    Require(ui.ContainsKey(key)&&seen.Add(key)&&value.Length>0&&value.Length<=96&&!value.Any(Char.IsControl));
+    ui[key]=value;
+   }
+   foreach(string key in new[]{"Card","Muted"})Require(Regex.IsMatch(ui[key],"^[a-fA-F0-9]{6}$"));
+   int height,gap;
+   Require(int.TryParse(ui["RowHeight"],out height)&&height>=48&&height<=84);
+   Require(int.TryParse(ui["Gap"],out gap)&&gap>=2&&gap<=16);
+   Require(new[]{"list","grid"}.Contains(ui["Layout"]));
+   Require(new[]{"Segoe UI","Arial","Tahoma"}.Contains(ui["Font"]));
+   Require(new[]{"solid","gradient"}.Contains(ui["Background"]));
+  }
   static void Require(bool ok){if(!ok)throw new InvalidDataException("Invalid update");}
   internal Pack(byte[] data){
    Require(data.Length>384 && data.Length<=134217728);
@@ -122,6 +181,7 @@ partial class Manager : Form {
     rsa.FromXmlString("<RSAKeyValue><Modulus>9Xe+29gAuKMvBj5vwihmzoWZW8khqefbrOokJ85d9rTGBXbv8DQUoMeCpiyw7gR4J9A9sYF5HXSfwPvhuwAKXaRokSOj63vXKEGdQ1f8PbscFf35znKUhB5VpaNjXmfI54g83X5MXxAhGjQbssQsdodD1eZ3OV9guQ+vdUvUNMwR/Zdadz5K/JA91jWJKZHg9o0ygPqZOQffH4f/PAAbaGvYR8BhJiky9c6tZ9PB4oO0mqEQ8mXYvDe42n5d2Xc+5vEQfQHRrcYSErd5SVJzEjz/1E6SKpPYf2xG22lVVQNItAn8mOk4CffpRQQAlXyrKcPxa6SXYRyofoDSCp8nhzfbgJJffrTgacjOMymg0qQLPL41kibDayUtWA0HJXJH6FM6r0JD8nCp5vG12B5w0LpB0UabYGY7uEfeMohSwraprckHZJVsSgaPtnbNt5GSB6kEotDatobE9r9O4ETqAvRN/LmbdWXIQQymCbSMdP0Zvv/ngHEiiBN3AEb+Rh49</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>");
     using(var sha=SHA256.Create())Require(rsa.VerifyHash(sha.ComputeHash(data,384,data.Length-384),CryptoConfig.MapNameToOID("SHA256"),sig));
    }
+   ReadStyle(data);
    using(var z=new ZipArchive(new MemoryStream(data,384,data.Length-384),ZipArchiveMode.Read)){
     Require(z.Entries.Count==2 && z.GetEntry("catalog.txt").Length<65536 && z.GetEntry("mods.zip").Length<=134217728);
     using(var reader=new StreamReader(z.GetEntry("catalog.txt").Open())){
@@ -168,7 +228,7 @@ partial class Manager : Form {
    Use(next);
    if(Valid(root)){
     string text=File.ReadAllText(Vdf(root));
-    bool[] flags=Array.ConvertAll(ids,id=>On(text,id));
+    bool[] flags=Array.ConvertAll(ids,id=>previous.keys.Contains(id)&&On(text,id));
     if(Array.Exists(flags,x=>x))Apply(root,flags);
    }
   }catch{Use(previous);File.Replace(bak,active,null);throw;}
@@ -198,42 +258,59 @@ partial class Manager : Form {
  Color mint,purple,card=Color.FromArgb(34,42,58),muted=Color.FromArgb(186,197,216);
  Label count,status;
  Label LabelAt(Control c,string text,int x,int y,int w,int h,float size,Color color,bool bold=false){
-  var l=new Label{Text=text,Bounds=new Rectangle(x,y,w,h),ForeColor=color,Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,UseMnemonic=false};
+  var l=new Label{BackColor=Color.Transparent,Text=text,Bounds=new Rectangle(x,y,w,h),ForeColor=color,Font=new Font(Caption("Font"),size,bold?FontStyle.Bold:FontStyle.Regular),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,UseMnemonic=false};
   c.Controls.Add(l);return l;
  }
  void ButtonAt(string text,int x,int y,int w,EventHandler click,bool primary=false){
-  var b=new Button{Text=text,Bounds=new Rectangle(x,y,w,42),BackColor=primary?mint:card,ForeColor=primary?Color.Black:Color.White,Font=new Font("Segoe UI",10,FontStyle.Bold),FlatStyle=FlatStyle.Flat};
+  var b=new Button{UseMnemonic=false,Text=text,Bounds=new Rectangle(x,y,w,42),BackColor=primary?mint:card,ForeColor=primary?Color.Black:Color.White,Font=new Font(Caption("Font"),10,FontStyle.Bold),FlatStyle=FlatStyle.Flat};
   b.FlatAppearance.BorderSize=0;b.Click+=click;Controls.Add(b);
  }
- void Counter(){count.Text=checks.Count(c=>c.Checked)+" / "+ids.Length+"   SELECTED";}
+ string Caption(string key){return current.ui[key];}
+ void Counter(){count.Text=checks.Count(c=>c.Checked)+" / "+ids.Length+"   "+Caption("Selected");}
  void Draw(){
   SuspendLayout();
   while(Controls.Count>0)Controls[0].Dispose();
   mint=ColorTranslator.FromHtml("#"+current.theme[1]);purple=ColorTranslator.FromHtml("#"+current.theme[3]);BackColor=ColorTranslator.FromHtml("#"+current.theme[2]);
-  LabelAt(this,"CORD",26,11,117,51,25,mint,true);
-  LabelAt(this,"STUDIO",145,11,165,51,25,Color.White,true);
-  LabelAt(this,"R5 RELOADED     /     "+current.theme[4]+"     /     v"+current.version,31,60,460,24,10,muted);
-  ButtonAt("Update",555,25,230,async delegate{
+  Text=Caption("Title");
+  card=ColorTranslator.FromHtml("#"+Caption("Card"));
+  muted=ColorTranslator.FromHtml("#"+Caption("Muted"));
+  var oldImage=BackgroundImage;
+  BackgroundImage=null;
+  if(oldImage!=null)oldImage.Dispose();
+  if(Caption("Background")=="gradient"){
+   var bmp=new Bitmap(ClientSize.Width,ClientSize.Height);
+   using(var g=Graphics.FromImage(bmp))
+   using(var brush=new System.Drawing.Drawing2D.LinearGradientBrush(ClientRectangle,card,BackColor,55f))
+    g.FillRectangle(brush,ClientRectangle);
+   BackgroundImage=bmp;
+  }
+  LabelAt(this,Caption("Logo"),26,11,117,51,25,mint,true);
+  LabelAt(this,Caption("Brand"),145,11,165,51,25,Color.White,true);
+  LabelAt(this,Caption("Subtitle")+"     /     "+current.theme[4]+"     /     v"+current.version,31,60,460,24,10,muted);
+  ButtonAt(Caption("Update"),555,25,230,async delegate{
    if(busy)return;
-   busy=true;Enabled=false;status.Text="Checking GitHub…";
+   busy=true;Enabled=false;status.Text=Caption("Checking");
    try{
     byte[] data=await System.Threading.Tasks.Task.Run(()=>Fetch());
     if(Upgrade(data,root)){
-     Draw();status.Text="Updated to v"+current.version;
-    }else status.Text="Up to date";
-   }catch(Exception e){status.Text="Update failed";MessageBox.Show(e.Message,Text);}
+     var pending=checks.ToDictionary(c=>(string)c.Tag,c=>c.Checked);
+     Draw();
+     foreach(var c in checks)c.Checked=pending.ContainsKey((string)c.Tag)&&pending[(string)c.Tag];
+     status.Text=Caption("Updated")+current.version;
+    }else status.Text=Caption("Latest");
+   }catch(Exception e){status.Text=Caption("Failed");MessageBox.Show(e.Message,Text);}
    finally{Enabled=true;busy=false;}
   });
-  LabelAt(this,"GAME FOLDER",31,96,460,22,9,purple,true);
-  LabelAt(this,Valid(root)?root:"Choose r5apex.exe",31,118,551,30,10,Color.White);
-  ButtonAt("Browse",595,103,190,delegate{
+  LabelAt(this,Caption("Folder"),31,96,460,22,9,purple,true);
+  LabelAt(this,Valid(root)?root:Caption("Choose"),31,118,551,30,10,Color.White);
+  ButtonAt(Caption("Browse"),595,103,190,delegate{
    using(var d=new OpenFileDialog{Filter="R5 Reloaded|r5apex.exe"}){
     if(d.ShowDialog()==DialogResult.OK){root=Path.GetDirectoryName(d.FileName);Draw();}
    }
   });
-  LabelAt(this,"Collection",28,164,420,37,15,Color.White,true);
+  LabelAt(this,Caption("Collection"),28,164,420,37,15,Color.White,true);
   count=LabelAt(this,"",542,169,244,30,10,mint,true);
-  var list=new Panel{Bounds=new Rectangle(30,212,760,325),AutoScroll=true};Controls.Add(list);
+  var list=new Panel{BackColor=Color.Transparent,Bounds=new Rectangle(30,212,760,325),AutoScroll=true};Controls.Add(list);
   string text="";bool valid=Valid(root);
   try{if(valid){text=File.ReadAllText(Vdf(root));Update(text,new bool[ids.Length]);}}
   catch(Exception e){valid=false;MessageBox.Show(e.Message);}
@@ -241,29 +318,32 @@ partial class Manager : Form {
   checks=new CheckBox[ids.Length];
   for(int i=0;i<ids.Length;i++){
    var row=current.rows[i];string id=ids[i];
-   var p=new Panel{Bounds=new Rectangle(0,i*65,733,58),BackColor=card};list.Controls.Add(p);
-   var mark=new Panel{Bounds=new Rectangle(0,0,4,58)};p.Controls.Add(mark);
-   LabelAt(p,(i+1).ToString("00"),17,0,42,58,11,purple,true);
-   var c=new CheckBox{Bounds=new Rectangle(56,0,247,58),Text="   "+row[1],ForeColor=Color.White,Font=new Font("Segoe UI",12,FontStyle.Bold),UseMnemonic=false};
+   bool grid=Caption("Layout")=="grid";
+   int height=int.Parse(Caption("RowHeight")),gap=int.Parse(Caption("Gap"));
+   int width=grid?(733-gap)/2:733;
+   var p=new Panel{Bounds=new Rectangle(grid?(i%2)*(width+gap):0,(grid?i/2:i)*(height+gap),width,height),BackColor=card};list.Controls.Add(p);
+   var mark=new Panel{Bounds=new Rectangle(0,0,4,height)};p.Controls.Add(mark);
+   LabelAt(p,(i+1).ToString("00"),14,0,38,height,11,purple,true);
+   var c=new CheckBox{Tag=id,AutoEllipsis=true,Bounds=new Rectangle(50,0,grid?width-116:247,grid?height-25:height),Text="   "+row[1],ForeColor=Color.White,Font=new Font(Caption("Font"),12,FontStyle.Bold),UseMnemonic=false};
    p.Controls.Add(c);checks[i]=c;
    c.Checked=fresh||On(text,id)||(id=="MikuMic"&&On(text,"CordMic"))||(On(text,"MikuNoHUD")&&new[]{"CordMiku","CordBlade","MikuMic"}.Contains(id));
-   var desc=LabelAt(p,row[2],304,0,338,58,10,muted);
-   var badge=LabelAt(p,"",647,0,84,58,10,mint,true);
-   Action paint=()=>{badge.Text=c.Checked?"ON":"OFF";badge.ForeColor=mark.BackColor=c.Checked?mint:muted;};
+   var desc=LabelAt(p,row[2],grid?69:304,grid?height-30:0,grid?width-75:338,grid?27:height,grid?9:10,muted);
+   var badge=LabelAt(p,"",width-61,0,60,grid?height-25:height,10,mint,true);
+   Action paint=()=>{badge.Text=c.Checked?Caption("On"):Caption("Off");badge.ForeColor=mark.BackColor=c.Checked?mint:muted;};
    paint();c.CheckedChanged+=delegate{paint();Counter();};
    p.Click+=delegate{c.Checked=!c.Checked;};desc.Click+=delegate{c.Checked=!c.Checked;};badge.Click+=delegate{c.Checked=!c.Checked;};
   }
   Counter();
-  status=LabelAt(this,valid?"Close R5 before applying changes":"Select your LIVE folder",30,541,755,31,10,muted);
-  ButtonAt("Clear all",30,588,237,delegate{foreach(var c in checks)c.Checked=false;});
-  ButtonAt("Install / Apply",288,588,497,delegate{
-   try{string backup=Apply(root,checks.Select(c=>c.Checked).ToArray());MessageBox.Show("Done\nBackup\n"+backup,Text);Draw();}
+  status=LabelAt(this,valid?Caption("Hint"):Caption("Missing"),30,541,755,31,10,muted);
+  ButtonAt(Caption("Clear"),30,588,237,delegate{foreach(var c in checks)c.Checked=false;});
+  ButtonAt(Caption("Apply"),288,588,497,delegate{
+   try{string backup=Apply(root,checks.Select(c=>c.Checked).ToArray());MessageBox.Show(Caption("Done")+"\n"+Caption("Backup")+"\n"+backup,Text);Draw();}
    catch(Exception e){MessageBox.Show(e.Message,Text);}
   },true);
   ResumeLayout();
  }
  public Manager(){
-  Text="Cord Studio   /   R5 Reloaded";StartPosition=FormStartPosition.CenterScreen;
+  StartPosition=FormStartPosition.CenterScreen;
   ClientSize=new Size(816,658);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
   FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy)e.Cancel=true;};
   root=new[]{home,@"C:\Program Files\R5Reloaded\R5R Library\LIVE",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),@"R5Reloaded\R5R Library\LIVE")}.FirstOrDefault(Valid)??"";
@@ -275,4 +355,5 @@ partial class Manager : Form {
   try{Application.Run(new Manager());}catch(Exception e){MessageBox.Show(e.GetBaseException().Message,"Cord Studio");}
  }
 }
+
 
